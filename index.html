@@ -216,6 +216,19 @@ var MEDICOS_PADRAO=['Angela','Anthony','Taíse','Liege','Lucas','Gabriel','Rafae
 var FERIADOS=["2025-01-01","2025-04-18","2025-04-19","2025-04-21","2025-05-01","2025-06-19","2025-09-07","2025-10-12","2025-11-02","2025-11-15","2025-11-20","2025-12-25","2026-01-01","2026-04-03","2026-04-04","2026-04-21","2026-05-01","2026-06-04","2026-09-07","2026-10-12","2026-11-02","2026-11-15","2026-11-20","2026-12-25"];
 var FERIADOS_NOMES={"2025-01-01":"Confraternização Universal","2025-04-18":"Sexta-feira Santa","2025-04-19":"Páscoa","2025-04-21":"Tiradentes","2025-05-01":"Dia do Trabalho","2025-06-19":"Corpus Christi","2025-09-07":"Independência","2025-10-12":"Nossa Senhora Aparecida","2025-11-02":"Finados","2025-11-15":"Proclamação da República","2025-11-20":"Consciência Negra","2025-12-25":"Natal","2026-01-01":"Confraternização Universal","2026-04-03":"Sexta-feira Santa","2026-04-04":"Páscoa","2026-04-21":"Tiradentes","2026-05-01":"Dia do Trabalho","2026-06-04":"Corpus Christi","2026-09-07":"Independência","2026-10-12":"Nossa Senhora Aparecida","2026-11-02":"Finados","2026-11-15":"Proclamação da República","2026-11-20":"Consciência Negra","2026-12-25":"Natal"};
 
+// REMUNERAÇÃO
+// Vale para os meses a partir de VIGENCIA. Meses anteriores: ver renderResumoAnterior().
+var VIGENCIA='2026-11-01';
+var MEDICOS_667=['Lucas','Rafaela','Angela','Liege','Ana Carolina'];
+var VALOR_TURNO_667=667,VALOR_TURNO_DEMAIS=625;
+var VALOR_PERMCATH=300,VALOR_SCHILLEY=100;
+
+// ignora acentos, maiúsculas e espaços extras ("Ângela " = "Angela")
+function normalizar(n){return String(n).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();}
+function valorTurno(medico){
+  return MEDICOS_667.map(normalizar).indexOf(normalizar(medico))>=0?VALOR_TURNO_667:VALOR_TURNO_DEMAIS;
+}
+
 var registros=[];
 var medicos=MEDICOS_PADRAO.slice();
 var turnosSel=0,procsAtivos={},admAutenticado=false;
@@ -384,7 +397,33 @@ function renderMesSelect(){
   }).join('');
 }
 
+// meses anteriores à vigência usam o cálculo original, sem alterações
 function renderResumo(){
+  if(document.getElementById('mes-select').value<VIGENCIA.slice(0,7))renderResumoAnterior();
+  else renderResumoNovo();
+}
+
+function renderResumoNovo(){
+  var mes=document.getElementById('mes-select').value,regs=registros.filter(function(r){return r.data.startsWith(mes);});
+  var todos=JSON.parse(localStorage.getItem('medicos')||JSON.stringify(MEDICOS_PADRAO)),dados={};
+  function zerado(){return{turnos:0,valorTurnos:0,unitarios:[],permcath:0,schilley:0};}
+  todos.forEach(function(m){dados[m]=zerado();});
+  regs.forEach(function(r){
+    if(!dados[r.medico])dados[r.medico]=zerado();
+    var d=dados[r.medico],v=valorTurno(r.medico);
+    d.turnos+=r.turnos;d.valorTurnos+=r.turnos*v;
+    if(r.turnos&&d.unitarios.indexOf(v)<0)d.unitarios.push(v);
+    d.permcath+=r.permcath||0;d.schilley+=r.schilley||0;
+  });
+  var ativos=Object.keys(dados).filter(function(m){return dados[m].turnos>0||dados[m].permcath>0||dados[m].schilley>0;});
+  if(!ativos.length){document.getElementById('resumo-content').innerHTML='<div class="empty-state">Nenhum registro neste mês.</div>';document.getElementById('log-content').innerHTML='<div class="empty-state">Sem registros.</div>';return;}
+  var totalGeral=0;
+  var rows=ativos.map(function(m){var d=dados[m],total=d.valorTurnos+d.permcath*VALOR_PERMCATH+d.schilley*VALOR_SCHILLEY;totalGeral+=total;return'<tr><td>'+m+'</td><td style="text-align:center">'+d.turnos+'</td><td style="text-align:center">'+d.unitarios.sort().join(' / ')+'</td><td style="text-align:center">'+d.permcath+'</td><td style="text-align:center">'+d.schilley+'</td><td class="valor" style="text-align:right">'+fmt(total)+'</td></tr>';}).join('');
+  document.getElementById('resumo-content').innerHTML='<div style="overflow-x:auto"><table class="resumo-table"><thead><tr><th>Médico</th><th style="text-align:center">Turnos</th><th style="text-align:center">R$ por<br>turno</th><th style="text-align:center">Permcath</th><th style="text-align:center">Schilley</th><th style="text-align:right">Total</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr style="border-top:1px solid #eee"><td colspan="5" style="padding-top:10px;color:#888;font-size:12px">Total geral</td><td class="valor" style="text-align:right;padding-top:10px">'+fmt(totalGeral)+'</td></tr></tfoot></table></div>';
+  document.getElementById('log-content').innerHTML=regs.slice().sort(function(a,b){return b.data.localeCompare(a.data);}).map(function(r){var i=tipoInfo(r.tipo),p=[];if(r.permcath)p.push(r.permcath+'× Permcath');if(r.schilley)p.push(r.schilley+'× Schilley');return'<div class="log-item"><strong>'+r.medico+'</strong> — '+r.turnos+' turno'+(r.turnos>1?'s':'')+' <span style="font-size:11px;padding:2px 7px;border-radius:4px" class="'+i.cls+'">'+i.label+'</span>'+(p.length?' <span style="color:#aaa;font-size:12px">'+p.join(', ')+'</span>':'')+'<div class="log-meta">'+new Date(r.data+'T12:00:00').toLocaleDateString('pt-BR')+'</div></div>';}).join('');
+}
+
+function renderResumoAnterior(){
   var mes=document.getElementById('mes-select').value,regs=registros.filter(function(r){return r.data.startsWith(mes);});
   var todos=JSON.parse(localStorage.getItem('medicos')||JSON.stringify(MEDICOS_PADRAO)),dados={};
   todos.forEach(function(m){dados[m]={semana:0,fds:0,permcath:0,schilley:0};});
